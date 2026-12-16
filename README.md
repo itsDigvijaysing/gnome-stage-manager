@@ -186,6 +186,10 @@ These live in the **Arc Layout** group of the Appearance page.
 
 ## How It Works
 
+### Adaptive Vertical Stack
+
+Enable **Adaptive Vertical Stack** in the Stack Layout preferences to use flatter, edge-aligned thumbnails with icons in the window corner. The Stack groups column fits the available screen space and shows up to five recent groups, or six at a logical screen height of 1080 pixels or more. A newly focused app gets its own stage, and selecting a parked app restores its group. Hover highlights the thumbnail without opening a separate preview. The Stack sidebar steps out of the way in GNOME Activities and Show Applications.
+
 ### Groups Mode (default)
 
 1. All visible windows on the current workspace form the **active group**.

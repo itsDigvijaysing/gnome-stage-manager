@@ -3595,6 +3595,22 @@ function arcOf(n, over = {}) {
     return { arc, wins };
 }
 
+test('adaptive Stack keeps five or six recent stages sorted by recency', () => {
+    const [ws] = wsm.reset(1);
+    wsm.setActive(ws);
+    const sidebar = makeSidebar(makeSettings({ 'adaptive-stack-sidebar': true }));
+    const groups = [5, 1, 6, 2, 8, 4, 3, 7].map(id => ({ id, ws, parkedAt: id }));
+
+    setMonitors([{ x: 0, y: 0, width: 1280, height: 800, index: 0 }]);
+    assert.deepEqual(sidebar._shownInactiveGroups(groups).map(group => group.id), [8, 7, 6, 5, 4]);
+
+    setMonitors([{ x: 0, y: 0, width: 1920, height: 1080, index: 0 }]);
+    assert.deepEqual(sidebar._shownInactiveGroups(groups).map(group => group.id), [8, 7, 6, 5, 4, 3]);
+
+    sidebar._scaleFactor = 2;
+    assert.equal(sidebar._RECENT_STAGE_LIMIT, 5, 'use logical screen height under scaling');
+});
+
 test('Arc: scrolling past the cards built at the last redraw builds the ones coming into view', () => {
     const { arc } = arcOf(12);
     try {

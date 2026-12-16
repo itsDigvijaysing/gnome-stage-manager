@@ -35,6 +35,12 @@
             <description>Internal. Set once the two deprecated maximize switches have been folded into maximize-behavior, so the migration never runs twice.</description>
         </key>
 
+        <key name="adaptive-stack-sidebar" type="b">
+            <default>false</default>
+            <summary>Adaptive vertical Stack layout</summary>
+            <description>Use screen-sized, edge-aligned previews and an app icon inside each thumbnail. In Groups mode, show five or six recent stages depending on display height.</description>
+        </key>
+
         <key name="sidebar-width" type="i">
             <default>220</default>
             <range min="120" max="400"/>
