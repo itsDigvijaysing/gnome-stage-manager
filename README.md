@@ -160,6 +160,7 @@ None are bound by default. Set them under **Preferences → Behavior → Shortcu
 | Edge Trigger Width | 4px | 1-20 | Hot zone at screen edge (pixels) |
 | Edge Trigger Delay | 250ms | 0-1000 | How long the pointer must rest on the edge before the sidebar opens (0 = instant) |
 | Stack Panel Position | Left | | Screen edge the Stack sidebar attaches to: Left, Right, or Bottom (a horizontal strip) |
+| Center the stack vertically | Off | | Center thumbnails on the left or right edge when they fit. Longer stacks remain scrollable. |
 | Card Base Scale | 70% | 40-100 | Default card size percentage (Stack) |
 | Perspective Angle | 22° | 0-45 | 3D Y-axis rotation, 0 = flat (Stack) |
 | Animation Duration | 250ms | 0-1000 | Slide animation speed (Stack) |
