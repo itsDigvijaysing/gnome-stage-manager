@@ -528,6 +528,37 @@ test('bottom: left/right geometry is unchanged (no regression)', () => {
     assert.deepEqual(right._panelHiddenPos(mon, 32), [mon.x + mon.width, mon.y + 32]);
 });
 
+test('stack alignment centers a fitting column and leaves overflow scrollable', () => {
+    const settings = makeSettings({ 'stack-panel-position': 'left', 'stack-vertical-center': true });
+    const sidebar = makeSidebar(settings);
+    const sizes = [];
+    sidebar._scroll = {
+        set_position(x, y) { sizes.push([x, y]); },
+        set_size(width, height) { sizes.push([width, height]); },
+    };
+    const card = height => ({ visible: true, get_preferred_height: () => [height, height] });
+    sidebar._box = {
+        get_children: () => [card(100), card(170), { visible: false }],
+        get_theme_node: () => ({ get_length: () => 10, get_vertical_padding: () => 48 }),
+    };
+
+    sidebar._layoutStackViewport(220, 768);
+    assert.deepEqual(sizes.splice(0), [[0, 220], [220, 548]]);
+    sidebar._layoutStackViewport(220, 300);
+    assert.deepEqual(sizes.splice(0), [[0, 0], [220, 300]]);
+
+    settings.set('stack-panel-position', 'right');
+    settings.set('stack-vertical-center', false);
+    sidebar._layoutStackViewport(220, 768);
+    assert.deepEqual(sizes.splice(0), [[0, 0], [220, 768]]);
+    settings.set('stack-vertical-center', true);
+    sidebar._layoutStackViewport(220, 768);
+    assert.deepEqual(sizes.splice(0), [[0, 220], [220, 548]]);
+    settings.set('stack-panel-position', 'bottom');
+    sidebar._layoutStackViewport(1280, 220);
+    assert.deepEqual(sizes.splice(0), [[0, 0], [1280, 220]]);
+});
+
 test('bottom: the card strip scrolls horizontally, the column vertically', () => {
     wsm.reset(1);
     const bottom = makeSidebar(makeSettings({ 'stack-panel-position': 'bottom' }));

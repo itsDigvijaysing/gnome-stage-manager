@@ -980,7 +980,7 @@ class StageSidebar {
             ? this._panelVisiblePos(mon, topH)
             : this._panelHiddenPos(mon, topH)));
         this._panel.visible = this._visible;   // the dropped slide-out never hid it
-        this._scroll.set_size(panelW, panelH);
+        this._layoutStackViewport(panelW, panelH);
         this._syncEdge();
 
         if (this._visible) this._refresh();
@@ -1084,6 +1084,7 @@ class StageSidebar {
         this._sig(this._settings, 'changed::sidebar-width', () => this._rebuildLayout());
         this._sig(this._settings, 'changed::edge-trigger-width', () => this._rebuildLayout());
         this._sig(this._settings, 'changed::stack-panel-position', () => this._rebuildLayout());
+        this._sig(this._settings, 'changed::stack-vertical-center', () => this._rebuildLayout());
         this._sig(this._settings, 'changed::sidebar-auto-hide', () => {
             if (this._effectiveAutoHide()) {
                 if (!this._hovered && !this._shouldForceShow()) this._scheduleHide();
@@ -1743,6 +1744,22 @@ class StageSidebar {
 
     // ── Render ──────────────────────────────────────────────────────────
 
+    _layoutStackViewport(width, height) {
+        let offset = 0;
+        if (this._VERTICAL && this._settings.get_boolean('stack-vertical-center')) {
+            // The box can still report its previous height just after a card rebuild.
+            const cards = this._box.get_children().filter(card => card.visible);
+            const theme = this._box.get_theme_node();
+            const cardsHeight = cards.reduce((total, card) => total + card.get_preferred_height(width)[1], 0);
+            const spacing = Math.max(0, cards.length - 1) * theme.get_length('spacing');
+            const contentHeight = cardsHeight + spacing + theme.get_vertical_padding();
+            // When the stack overflows, keep the full viewport available for scrolling.
+            offset = Math.max(0, Math.floor((height - contentHeight) / 2));
+        }
+        this._scroll.set_position(0, offset);
+        this._scroll.set_size(width, height - offset);
+    }
+
     _refresh() {
         if (!this._box) return;
 
@@ -1776,6 +1793,7 @@ class StageSidebar {
         else
             this._refreshGroups();
 
+        this._layoutStackViewport(...this._panel.get_size());
         this._animateCardsEntrance();
 
         // The rebuild consumed any pending leave-event, so if the pointer is

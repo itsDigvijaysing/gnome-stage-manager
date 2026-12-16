@@ -184,6 +184,12 @@
             <description>Screen edge the Stack sidebar is attached to. On "bottom" the cards lay out as a horizontal strip and sidebar-width becomes the strip's height.</description>
         </key>
 
+        <key name="stack-vertical-center" type="b">
+            <default>false</default>
+            <summary>Center the stack vertically</summary>
+            <description>Center the thumbnails on the left or right edge when they fit. Longer stacks start at the top and remain scrollable.</description>
+        </key>
+
         <key name="arc-panel-position" type="s">
             <default>'left'</default>
             <choices>
