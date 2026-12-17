@@ -49,6 +49,7 @@ const CARD_REST_OPACITY = 190;    // resting card opacity
 const CARD_HOVER_OPACITY = 255;   // fully opaque at the centre of the bell curve
 const KEYBIND_NAME = 'toggle-sidebar';
 const SHOW_DESKTOP_KEYBIND = 'keybinding-show-desktop';
+const HIDE_POINTER_POLL_MS = 40;
 const COVER_CHECK_MS = 120;   // a maximize or a drag ends in a burst of signals; check once
 const APP_DRAG_THRESHOLD = 18;    // logical px — past this, a press+release is a drag, not a click
 const APP_GHOST_SIZE = 96;        // logical px; the card thumbnail that follows the pointer
@@ -651,7 +652,7 @@ class StageSidebar {
         // the gaps between cards left the sidebar stuck open.
         this._sig(this._box, 'enter-event', () => {
             this._hovered = true;
-            this._killHideTimer();
+            if (!this._ADAPTIVE_VERTICAL) this._killHideTimer();
             return Clutter.EVENT_PROPAGATE;
         });
         this._sig(this._box, 'leave-event', (_actor, event) => {
@@ -954,6 +955,14 @@ class StageSidebar {
         const [px, py] = global.get_pointer();
         const inRect = (x, y, w, h) => px >= x && px < x + w && py >= y && py < y + h;
         if (inRect(...this._edgeGeom(mon, topH))) return true;
+        if (this._ADAPTIVE_VERTICAL) {
+            const containsActor = actor => {
+                const {origin, size} = actor.get_transformed_extents();
+                return inRect(origin.x, origin.y, size.width, size.height);
+            };
+            return containsActor(this._scroll) &&
+                this._cards.some(card => card.mapped && containsActor(card));
+        }
 
         const [vx, vy] = this._panelVisiblePos(mon, topH);
         const [pw, ph] = this._panelSize(mon, topH);
@@ -1136,7 +1145,8 @@ class StageSidebar {
         this._sig(this._settings, 'changed::stack-panel-position', () => this._rebuildLayout());
         this._sig(this._settings, 'changed::sidebar-auto-hide', () => {
             if (this._effectiveAutoHide()) {
-                if (!this._hovered && !this._shouldForceShow()) this._scheduleHide();
+                if ((this._ADAPTIVE_VERTICAL || !this._hovered) && !this._shouldForceShow())
+                    this._scheduleHide();
                 else if (this._shouldForceShow()) this._show();
             } else {
                 this._show();
@@ -1812,16 +1822,25 @@ class StageSidebar {
     }
 
     _scheduleHide() {
-        // Never hide when force-show is active (empty desktop override).
         if (this._shouldForceShow()) return;
+        const adaptive = this._ADAPTIVE_VERTICAL;
+        if (adaptive && (this._hideTimer || !this._visible || !this._effectiveAutoHide())) return;
         this._killHideTimer();
-        this._hideTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, this._HIDE_DELAY_MS, () => {
-            // Pointer still over the sidebar's area: keep waiting. Geometry,
-            // not _hovered, so a stale hover flag can never pin it open, and a
-            // reveal the pointer never entered a card of still recedes.
-            if (this._pointerOverPanel()) return GLib.SOURCE_CONTINUE;
+        let lastInside = GLib.get_monotonic_time();
+        const interval = adaptive ? HIDE_POINTER_POLL_MS : this._HIDE_DELAY_MS;
+        // In adaptive mode the column can be wider than its cards. Keep watching
+        // the actual cards even if a crossing event is swallowed by the column.
+        this._hideTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, interval, () => {
+            const hide = !this._shouldForceShow() && (!adaptive || this._effectiveAutoHide());
+            if (adaptive && hide) {
+                const now = GLib.get_monotonic_time();
+                if (this._appDrag || this._pointerOverPanel()) lastInside = now;
+                if (now - lastInside < 1000 * this._HIDE_DELAY_MS) return GLib.SOURCE_CONTINUE;
+            } else if (!adaptive && this._pointerOverPanel()) {
+                return GLib.SOURCE_CONTINUE;
+            }
             this._untrackTimer(this._hideTimer); this._hideTimer = null;
-            if (!this._shouldForceShow()) this._hide();
+            if (hide) this._hide();
             return GLib.SOURCE_REMOVE;
         });
         this._timers.push(this._hideTimer);
@@ -1913,7 +1932,7 @@ class StageSidebar {
 
         // The rebuild consumed any pending leave-event, so if the pointer is
         // away the hide has to be re-armed here or the sidebar stays up.
-        if (!this._hovered && this._visible &&
+        if ((this._ADAPTIVE_VERTICAL || !this._hovered) && this._visible &&
             this._effectiveAutoHide())
             this._scheduleHide();
     }
@@ -2613,7 +2632,7 @@ class StageSidebar {
 
         this._cardSig(card, 'enter-event', () => {
             this._hovered = true;
-            this._killHideTimer();
+            if (!this._ADAPTIVE_VERTICAL) this._killHideTimer();
             this._hoveredIdx = cardIdx;
 
             this._applyBellCurve(cardIdx);

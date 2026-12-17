@@ -222,6 +222,7 @@ export const GLib = {
     SOURCE_CONTINUE: true,
     timeout_add: (_prio, ms, cb) => clock.add(ms, cb),
     source_remove: id => clock.remove(id),
+    get_monotonic_time: () => clock.now * 1000,
 };
 
 /* ── Fake window / workspace / workspace-manager ─────────────────────── */
