@@ -273,6 +273,13 @@ export default class StageManagerPreferences extends ExtensionPreferences {
         stackPosRow.add_suffix(stackPosDropdown);
         stackGroup.add(stackPosRow);
 
+        const adaptiveStackRow = new Adw.SwitchRow({
+            title: _('Adaptive Vertical Stack'),
+            subtitle: _('Size thumbnails to the screen and show recent stages on the left or right.'),
+        });
+        settings.bind('adaptive-stack-sidebar', adaptiveStackRow, 'active', Gio.SettingsBindFlags.DEFAULT);
+        stackGroup.add(adaptiveStackRow);
+
         // Arc Layout — settings specific to the 'arc' sidebar-layout carousel.
         const arcGroup = new Adw.PreferencesGroup({
             title: _('Arc Layout'),

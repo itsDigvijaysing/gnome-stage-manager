@@ -3463,6 +3463,42 @@ test('a pointer resting below the cards does not hold an auto-hide sidebar open'
     } finally { sidebar.disable(); }
 });
 
+test('adaptive Stack recedes over blank space without a leave event', () => {
+    wsm.reset(1);
+    const sidebar = realSidebar(makeSettings({
+        'adaptive-stack-sidebar': true,
+        'sidebar-auto-hide': true,
+        'auto-hide-delay': 150,
+        'show-on-empty-workspace': false,
+    }));
+    try {
+        sidebar._panel.set_position(0, 32);
+        sidebar._scroll.set_size(300, 700);
+        sidebar._box.set_size(250, 600);
+        const card = new St.Widget({ mapped: true });
+        card.set_position(10, 300);
+        card.set_size(160, 120);
+        sidebar._box.add_child(card);
+        sidebar._cards.push(card);
+
+        setPointer(1, 100);
+        sidebar._scheduleHide();
+        clock.advance(200);
+        assert.ok(sidebar._visible, 'resting on the edge must keep the sidebar open');
+
+        setPointer(50, 380);
+        sidebar._box.emit('enter-event');
+        clock.advance(200);
+        assert.ok(sidebar._visible, 'hovering a thumbnail must keep the sidebar open');
+
+        setPointer(140, 100);
+        clock.advance(120);
+        assert.ok(sidebar._visible, 'allow the configured grace period to cross a gap');
+        clock.advance(40);
+        assert.equal(sidebar._visible, false, 'the transparent column must not hold the sidebar open');
+    } finally { sidebar.disable(); }
+});
+
 test('hiding by hand stops a pending auto-hide timer', () => {
     wsm.reset(1);
     const sidebar = realSidebar(makeSettings({ 'sidebar-auto-hide': true, 'show-on-empty-workspace': false }));
@@ -3594,6 +3630,22 @@ function arcOf(n, over = {}) {
     arc._redraw();
     return { arc, wins };
 }
+
+test('adaptive Stack keeps five or six recent stages sorted by recency', () => {
+    const [ws] = wsm.reset(1);
+    wsm.setActive(ws);
+    const sidebar = makeSidebar(makeSettings({ 'adaptive-stack-sidebar': true }));
+    const groups = [5, 1, 6, 2, 8, 4, 3, 7].map(id => ({ id, ws, parkedAt: id }));
+
+    setMonitors([{ x: 0, y: 0, width: 1280, height: 800, index: 0 }]);
+    assert.deepEqual(sidebar._shownInactiveGroups(groups).map(group => group.id), [8, 7, 6, 5, 4]);
+
+    setMonitors([{ x: 0, y: 0, width: 1920, height: 1080, index: 0 }]);
+    assert.deepEqual(sidebar._shownInactiveGroups(groups).map(group => group.id), [8, 7, 6, 5, 4, 3]);
+
+    sidebar._scaleFactor = 2;
+    assert.equal(sidebar._RECENT_STAGE_LIMIT, 5, 'use logical screen height under scaling');
+});
 
 test('Arc: scrolling past the cards built at the last redraw builds the ones coming into view', () => {
     const { arc } = arcOf(12);
