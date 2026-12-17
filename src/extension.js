@@ -23,6 +23,7 @@ const STAGE_COLUMN_MAX_WIDTH = 0.24; // fraction of the monitor width
 const STAGE_COLUMN_WIDTH_PER_HEIGHT = 0.44;
 const MIN_VERTICAL_THUMB_SCALE = 0.68;
 const VERTICAL_THUMB_HEIGHT_RATIO = 0.72;
+const VERTICAL_STAGE_PREVIEW_SCALE = 0.9;
 const VERTICAL_CARD_PAD_X = 9;
 const VERTICAL_CARD_PAD_Y = 6;
 const STACK_TOP_PADDING = 24;
@@ -1876,7 +1877,8 @@ class StageSidebar {
         // Nothing to redraw? Then don't — every rebuild recreates a window clone
         // per thumbnail, and this runs on every focus change.
         const groups = this._FIT_STAGE_COLUMN ? this._shownInactiveGroups() : [];
-        this._stageThumbnailFit = this._FIT_STAGE_COLUMN ? this._fitVerticalStages(groups) : 1;
+        this._stageThumbnailFit = this._FIT_STAGE_COLUMN
+            ? this._fitVerticalStages(groups) * VERTICAL_STAGE_PREVIEW_SCALE : 1;
         const signature = this._renderSignature();
         if (signature === this._signature) return;
         this._signature = signature;
