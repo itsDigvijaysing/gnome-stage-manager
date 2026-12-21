@@ -188,7 +188,7 @@ These live in the **Arc Layout** group of the Appearance page.
 
 ### Adaptive Vertical Stack
 
-Enable **Adaptive Vertical Stack** in the Stack Layout preferences to use flatter, edge-aligned thumbnails with icons in the window corner. The Stack groups column fits the available screen space and shows up to five recent groups, or six at a logical screen height of 1080 pixels or more. A newly focused app gets its own stage, and selecting a parked app restores its group. Hover highlights the thumbnail without opening a separate preview. The Stack sidebar steps out of the way in GNOME Activities and Show Applications.
+Enable **Adaptive Vertical Stack** in the Stack Layout preferences to use edge-aligned thumbnails with icons in the window corner. The Stack groups column fits the available screen space and shows up to five recent groups, or six at a logical screen height of 1080 pixels or more. A newly focused app gets its own stage, and selecting a parked app restores its group. In Groups mode, desktop previews tilt inward and wide windows fit a compact card. Icons stay upright. Hovering enlarges only the selected card. With Hide When Covered enabled, the column steps aside when a window approaches the widest card. Move the pointer to the screen edge for a flat view at the original proportions. The Stack sidebar steps out of the way in GNOME Activities and Show Applications.
 
 ### Groups Mode (default)
 

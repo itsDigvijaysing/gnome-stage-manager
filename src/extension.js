@@ -346,6 +346,8 @@ class StageSidebar {
         this._coverTimer = null;         // debounced hide-when-covered check
         this._deskTimer = null;          // waits for a desktop-icon press to end as a click
         this._wallpaperOwner = {};       // owns the stage's wallpaper-click handler
+        this._coverOwner = {};           // position and size signals during a window grab
+        this._coverWatch = null;
         this._visible = false;
         this._hovered = false;
         this._hoveredIdx = -1;
@@ -524,6 +526,7 @@ class StageSidebar {
         // Signals next (EGO-L-003).
         this._sigSources.forEach(o => o.disconnectObject(this));
         this._sigSources.clear();
+        this._stopCoverWatch();
         global.stage.disconnectObject(this._wallpaperOwner);
         this._disconnectCardSigs();
         this._cancelAppDrag();
@@ -628,11 +631,11 @@ class StageSidebar {
         this._panel.add_child(this._scroll);
 
         const sf = this._scaleFactor;
-        // Unlike the panel and scroll view, the card column IS reactive — the
-        // smallest region that fixes scrolling without swallowing clicks elsewhere.
+        // Leave projection room in the scrollable column. Only cards should
+        // pick up input when the column fills the entire panel width.
         this._box = new St.BoxLayout({
-            reactive: true,
-            x_align: this._STACK_X_ALIGN,
+            reactive: !this._FIT_STAGE_COLUMN,
+            x_align: this._FIT_STAGE_COLUMN ? Clutter.ActorAlign.FILL : this._STACK_X_ALIGN,
             y_align: vertical ? Clutter.ActorAlign.START : Clutter.ActorAlign.CENTER,
             style: vertical
                 ? `padding: ${Math.round(STACK_TOP_PADDING * sf)}px 0px ${Math.round((this._ADAPTIVE_VERTICAL ? STACK_BOTTOM_PADDING : STACK_TOP_PADDING) * sf)}px; spacing: ${Math.round(10 * sf)}px;`
@@ -697,8 +700,14 @@ class StageSidebar {
         if (!ws) return false;
         const mon = _getMon();
         const topH = Main.panel ? Main.panel.height : 0;
-        const [px, panelY] = this._panelVisiblePos(mon, topH);
-        const [pw, panelHeight] = this._panelSize(mon, topH);
+        let [px, panelY] = this._panelVisiblePos(mon, topH);
+        let [pw, panelHeight] = this._panelSize(mon, topH);
+        if (this._FIT_STAGE_COLUMN) {
+            const widest = Math.max(0, ...this._cards.map(card => card._desktopWidth ?? 0));
+            if (!widest) return false;
+            pw = Math.ceil(widest + (VERTICAL_CARD_PAD_X + 8) * this._scaleFactor);
+            if (this._POS === 'right') px = mon.x + mon.width - pw;
+        }
         const [offset, ph] = this._ADAPTIVE_VERTICAL ? this._thumbnailBand : [0, panelHeight];
         if (!ph) return false;
         const py = panelY + offset;
@@ -715,16 +724,26 @@ class StageSidebar {
         if (!this._panel || this._desktopBlocked()) return;
         if (this._settings.get_boolean('sidebar-auto-hide')) return;
         if (this._effectiveAutoHide()) {
-            if (this._visible) this._scheduleHide();
+            if (this._visible && this._desktopPreviews && !this._shouldForceShow())
+                this._hide();
+            else if (this._visible)
+                this._scheduleHide();
         } else {
             this._killHideTimer();
-            if (!this._visible) this._show();
+            this._show();
         }
     }
 
+    _stopCoverWatch() {
+        this._coverWatch?.disconnectObject(this._coverOwner);
+        this._coverWatch = null;
+    }
+
     _scheduleCoverCheck() {
+        const adaptive = this._FIT_STAGE_COLUMN;
+        if (adaptive && this._coverTimer !== null) return;
         this._killCoverTimer();
-        this._coverTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, COVER_CHECK_MS, () => {
+        this._coverTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, adaptive ? 16 : COVER_CHECK_MS, () => {
             this._untrackTimer(this._coverTimer); this._coverTimer = null;
             this._syncCovered();
             return GLib.SOURCE_REMOVE;
@@ -736,7 +755,7 @@ class StageSidebar {
      *  if the pointer then leaves without touching a card: the panel is
      *  click-through, so no leave-event would ever arrive to hide it. */
     _revealFromEdge() {
-        this._show();
+        this._show(true);
         if (this._effectiveAutoHide()) this._scheduleHide();
     }
 
@@ -1017,7 +1036,8 @@ class StageSidebar {
         // scrolling axis so a left↔bottom switch doesn't keep the old ones.
         const sf = this._scaleFactor;
         this._setOrientation(this._box, vertical);
-        this._box.x_align = this._STACK_X_ALIGN;
+        this._box.reactive = !this._FIT_STAGE_COLUMN;
+        this._box.x_align = this._FIT_STAGE_COLUMN ? Clutter.ActorAlign.FILL : this._STACK_X_ALIGN;
         this._box.y_align = vertical ? Clutter.ActorAlign.START : Clutter.ActorAlign.CENTER;
         this._box.set_style(vertical
             ? `padding: ${Math.round(STACK_TOP_PADDING * sf)}px 0px ${Math.round((this._ADAPTIVE_VERTICAL ? STACK_BOTTOM_PADDING : STACK_TOP_PADDING) * sf)}px; spacing: ${Math.round(10 * sf)}px;`
@@ -1087,7 +1107,18 @@ class StageSidebar {
         // uncover the sidebar's area; each schedules one debounced check.
         for (const sig of ['map', 'destroy', 'minimize', 'unminimize', 'size-change'])
             this._sig(global.window_manager, sig, () => this._scheduleCoverCheck());
-        this._sig(global.display, 'grab-op-end', () => this._scheduleCoverCheck());
+        // Follow the grabbed window only for the duration of an interactive move.
+        this._sig(global.display, 'grab-op-begin', (_display, win) => {
+            if (!this._FIT_STAGE_COLUMN || !win) return;
+            this._stopCoverWatch();
+            this._coverWatch = win;
+            win.connectObject('position-changed', () => this._scheduleCoverCheck(),
+                'size-changed', () => this._scheduleCoverCheck(), this._coverOwner);
+        });
+        this._sig(global.display, 'grab-op-end', () => {
+            this._stopCoverWatch();
+            this._scheduleCoverCheck();
+        });
         // Restacks follow every close, restore and new window, including the ones
         // the wm hooks above miss; the refresh re-checks stage membership (_reconcile).
         this._sig(global.display, 'restacked', () => this._scheduleRefresh());
@@ -1772,9 +1803,16 @@ class StageSidebar {
 
     // `_visible` alone gates entry — no separate `_animating` flag. Gating on
     // one meant a pointer returning mid-slide-out was dropped with nothing to retry.
-    _show() {
-        if (this._visible || !this._panel) return;
-        if (this._desktopBlocked()) return;
+    _show(fromEdge = false) {
+        if (!this._panel || this._desktopBlocked()) return;
+        if (this._visible) {
+            if (this._edgeReveal && !fromEdge) {
+                this._edgeReveal = false;
+                if (this._FIT_STAGE_COLUMN) this._refresh();
+            }
+            return;
+        }
+        this._edgeReveal = fromEdge;
 
         this._visible = true;
         this._refresh();
@@ -1943,7 +1981,7 @@ class StageSidebar {
         const mode = this._settings.get_string('sidebar-mode');
         const parts = [
             mode, this._scaleFactor, this._themeClass, this._PANEL_W, this._POS,
-            this._BASE_SCALE, this._PERSP_ANGLE, this._ADAPTIVE_VERTICAL,
+            this._BASE_SCALE, this._PERSP_ANGLE, this._ADAPTIVE_VERTICAL, this._desktopPreviews,
             this._settings.get_boolean('show-app-icons') ? 1 : 0,
             this._settings.get_boolean('show-group-count') ? 1 : 0,
         ];
@@ -2154,9 +2192,7 @@ class StageSidebar {
             card.translation_y = 24;
             card.set_scale(base * 0.82, base * 0.82);
 
-            // Perspective goes on the CARD, not the thumbnail — rotating only the
-            // child let content spill outside the card's pill background. A bottom
-            // strip tilts around X so the cards still lean into the screen.
+            // Adaptive groups rotate the thumbnail independently of the icon row.
             if (this._VERTICAL) card.rotation_angle_y = angle;
             else card.rotation_angle_x = angle;
 
@@ -2230,7 +2266,7 @@ class StageSidebar {
             limit = Math.max(1, Math.floor((width - 2 * inset + spacing) / (iconSize * sf + spacing)));
             row.set_position((thumb._frontLayer?.x ?? 0) + inset,
                 (thumb._frontLayer?.y ?? 0) + height - inset - iconSize * sf);
-            thumb.add_child(row);
+            (card._previewOverlay ?? thumb).add_child(row);
         } else {
             card.add_child(row);
         }
@@ -2239,14 +2275,59 @@ class StageSidebar {
             row.add_child(app.create_icon_texture(iconSize));
     }
 
+    get _desktopPreviews() {
+        return this._FIT_STAGE_COLUMN && !this._edgeReveal;
+    }
+
+    _previewWidthFactor(width, height, desktop = this._desktopPreviews) {
+        if (!desktop || !this._PERSP_ANGLE || !(width > 0 && height > 0))
+            return 1;
+        return Math.max(0.42, Math.min(1, height / width));
+    }
+
+    _fitProjectedWidth(width) {
+        if (!this._desktopPreviews || !this._PERSP_ANGLE) return 1;
+        const stage = global.stage;
+        const fovy = stage.get_perspective().fovy;
+        const depth = stage.height / (2 * Math.tan(fovy * Math.PI / 360));
+        if (!(depth > 0)) return 1;
+        const mon = _getMon();
+        const inset = VERTICAL_CARD_PAD_X * this._scaleFactor;
+        const distance = this._POS === 'right'
+            ? mon.x + mon.width - inset - stage.width / 2
+            : stage.width / 2 - mon.x - inset;
+        const angle = this._PERSP_ANGLE * Math.PI / 180;
+        // Solve for the local width whose far edge projects onto the card
+        // boundary. Off-centre perspective can widen a rotated thumbnail.
+        const expansion = Math.cos(angle) + (distance - width) * Math.sin(angle) / depth;
+        return 1 / Math.max(1, expansion);
+    }
+
     _makeGroupCard(group) {
         const windows = this._groupWindows(group);
         if (windows.length === 0) return null;
 
         const card = this._wrapCard();
         const thumb = this._makeStackedThumb(windows);
-        card.add_child(thumb);
         card._thumb = thumb;
+        if (this._FIT_STAGE_COLUMN) {
+            // An edge reveal is wider. Keep the desktop threshold stable while revealed.
+            card._desktopWidth = thumb.width;
+            if (this._edgeReveal) {
+                const [w] = this._stackThumbSize(windows, this._stageThumbnailFit, true);
+                const layers = Math.min(windows.length, MAX_STACK);
+                card._desktopWidth = w + (layers - 1) * this._stackStep(w)[0];
+            }
+            card._previewOverlay = new St.Widget({ reactive: false });
+            card._previewOverlay.add_child(thumb);
+            card._previewOverlay.set_size(thumb.width, thumb.height);
+            thumb.set_pivot_point(this._POS === 'right' ? 1 : 0, 0.5);
+            thumb.scale_x = this._fitProjectedWidth(thumb.width);
+            thumb.rotation_angle_y = this._desktopPreviews ? this._PERSP_ANGLE * this._ROT_SIGN : 0;
+            card.add_child(card._previewOverlay);
+        } else {
+            card.add_child(thumb);
+        }
 
         this._addCardIcons(card, thumb, windows);
 
@@ -2304,8 +2385,7 @@ class StageSidebar {
         this._scheduleRefresh();
     }
 
-    /** Aspect-correct clone of win's whole compositor actor (shadow included,
-     *  never cropped), scaled to fit maxW×maxH and capped at maxScale. */
+    /** Only adaptive stacks trim the shadow. Keep drag ghosts and popups proportional. */
     _makeWindowClone(win, maxW, maxH, maxScale = Infinity, trimFrame = false) {
         // Live clone preferred (works for minimized windows too, like alt-tab);
         // the cached still is only a fallback for a gone/unusable actor.
@@ -2314,15 +2394,20 @@ class StageSidebar {
 
         const { aw, ah } = geom;
         const bounds = trimFrame ? this._frameBounds(win, aw, ah) : { x: 0, y: 0, width: aw, height: ah };
-        const scale = Math.min(maxW / bounds.width, maxH / bounds.height, maxScale);
+        const factor = trimFrame ? this._previewWidthFactor(bounds.width, bounds.height) : 1;
+        const scale = Math.min(maxW / (bounds.width * factor), maxH / bounds.height, maxScale);
+        const scaleX = scale * factor;
 
         const inner = new Clutter.Clone({ source: geom.actor, reactive: false });
-        inner.set_size(Math.round(aw * scale), Math.round(ah * scale));
-        if (bounds.width === aw && bounds.height === ah) return inner;
+        if (!trimFrame) {
+            inner.set_size(Math.round(aw * scale), Math.round(ah * scale));
+            return inner;
+        }
+        inner.set_size(aw * scaleX, ah * scale);
 
         const viewport = new St.Widget({ reactive: false, clip_to_allocation: true });
-        viewport.set_size(Math.round(bounds.width * scale), Math.round(bounds.height * scale));
-        inner.set_position(-Math.round(bounds.x * scale), -Math.round(bounds.y * scale));
+        viewport.set_size(bounds.width * scaleX, bounds.height * scale);
+        inner.set_position(-bounds.x * scaleX, -bounds.y * scale);
         viewport.add_child(inner);
         return viewport;
     }
@@ -2433,7 +2518,7 @@ class StageSidebar {
     }
 
     /** Per-layer stack offsets, kept proportional to the thumbnail size. */
-    _stackThumbSize(windows, fit = this._stageThumbnailFit) {
+    _stackThumbSize(windows, fit = this._stageThumbnailFit, desktop = this._desktopPreviews) {
         const front = windows[0];
         if (!front) return this._thumbSize(0);
 
@@ -2450,6 +2535,7 @@ class StageSidebar {
             }
         }
         const size = this._thumbSize(windows.length, this._windowAspect(front), scale);
+        size[0] = Math.max(1, Math.round(size[0] * this._previewWidthFactor(...size, desktop)));
         return fit === 1 ? size : size.map(length => Math.max(1, Math.floor(length * fit)));
     }
 
@@ -2606,7 +2692,7 @@ class StageSidebar {
 
         for (let i = 0; i < this._cards.length; i++) {
             const dist = Math.abs(i - hoveredIdx);
-            const factor = _bellCurve(dist, BELL_SIGMA);
+            const factor = this._desktopPreviews ? Number(dist === 0) : _bellCurve(dist, BELL_SIGMA);
             const s = base + (1.0 - base) * factor;
             const op = Math.round(
                 this._REST_OPACITY + (CARD_HOVER_OPACITY - this._REST_OPACITY) * factor);
@@ -2890,7 +2976,7 @@ class StageSidebar {
         if (this._shouldForceShow()) {
             // Empty desktop — make sure sidebar is visible.
             this._killHideTimer();
-            if (!this._visible) this._show();
+            this._show();
         } else if (this._effectiveAutoHide() &&
             this._visible && !this._hovered) {
             // Desktop is no longer empty and auto-hide is on — recede.

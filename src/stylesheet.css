@@ -218,17 +218,16 @@ StScrollBar StButton#vhandle:hover {
 
 .stage-card-vertical {
     padding: 6px 9px;
+}
+
+/* Keep the glass treatment on the standard Stack and Arc layouts. */
+.stage-card-vertical,
+.stage-card-vertical.stage-card-hover,
+.stage-card-vertical.light,
+.stage-card-vertical.light.stage-card-hover,
+.stage-card-vertical .stage-thumb-layer,
+.stage-card-vertical .stage-thumb-layer-back,
+.stage-card-vertical .stage-thumb-layer-front-hover {
     background-color: transparent;
-}
-
-.stage-card-vertical.stage-card-hover {
-    background-color: rgba(45, 45, 55, 0.24);
-}
-
-.stage-card-vertical.light {
-    background-color: transparent;
-}
-
-.stage-card-vertical.light.stage-card-hover {
-    background-color: rgba(255, 255, 255, 0.30);
+    box-shadow: none;
 }
