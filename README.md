@@ -10,6 +10,13 @@ Group windows into stages: only one group is visible at a time, others appear as
 
 ![Stage Manager Sidebar](assets/sidebar.png)
 
+## What's New in 2.2.0 (full testing remaining)
+
+- **Adaptive Vertical Stack** (off by default): screen-sized, tilted cards for your most recent stages, with an optional switch that gives each new app its own stage. Thanks to @martinzu.
+- **Center the Stack Vertically** (off by default): centers the cards on the left or right edge when they fit. Thanks to @martinzu.
+
+Automated tests and isolated GNOME Shell 50.1 runs pass. Still to test: everyday desktop use, multiple monitors, X11, GNOME 46 to 49, and file-picker dialogs from other apps.
+
 ## What's New in 2.1.1
 
 - **Arc layout honours Show on Empty Desktop**: the carousel comes up when every window on the workspace is minimized, as the Stack sidebar already did.
@@ -276,6 +283,7 @@ itself; it happens with this extension disabled too and is harmless.
 
 ## Known Issues
 
+- [ ] Full testing of Adaptive Vertical Stack and Center the Stack Vertically (see What's New in 2.2.0)
 - [ ] Improve Arc Mode for Better Hover & App Selection
 - [ ] Merge Both Modes and have core Appearance Section
 - [x] Empty System App Appears if no window is Open (the desktop-icons window could get stuck in a stage)

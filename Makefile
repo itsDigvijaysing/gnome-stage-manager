@@ -1,5 +1,5 @@
 UUID = stage-manager@gnome-stage-manager
-VERSION = 2.1.1
+VERSION = 2.2.0
 EXTENSION_DIR = $(HOME)/.local/share/gnome-shell/extensions/$(UUID)
 SRC_DIR = src
 SCHEMAS_DIR = $(SRC_DIR)/schemas
