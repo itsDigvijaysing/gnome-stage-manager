@@ -274,7 +274,7 @@ export default class StageManagerPreferences extends ExtensionPreferences {
         stackGroup.add(stackPosRow);
 
         const centerStack = new Adw.SwitchRow({
-            title: _('Center the stack vertically'),
+            title: _('Center the Stack Vertically'),
             subtitle: _('Center thumbnails on the left or right edge when they fit'),
             sensitive: stackPosKeys[stackPosDropdown.get_selected()] !== 'bottom',
         });
@@ -290,6 +290,14 @@ export default class StageManagerPreferences extends ExtensionPreferences {
         });
         settings.bind('adaptive-stack-sidebar', adaptiveStackRow, 'active', Gio.SettingsBindFlags.DEFAULT);
         stackGroup.add(adaptiveStackRow);
+
+        const appStagesRow = new Adw.SwitchRow({
+            title: _('New Apps Get Their Own Stage'),
+            subtitle: _('Adaptive Vertical Stack in Groups mode. Off = a new window joins the current stage.'),
+        });
+        settings.bind('adaptive-app-stages', appStagesRow, 'active', Gio.SettingsBindFlags.DEFAULT);
+        adaptiveStackRow.bind_property('active', appStagesRow, 'sensitive', GObject.BindingFlags.SYNC_CREATE);
+        stackGroup.add(appStagesRow);
 
         // Arc Layout — settings specific to the 'arc' sidebar-layout carousel.
         const arcGroup = new Adw.PreferencesGroup({

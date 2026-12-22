@@ -47,6 +47,15 @@ class FakeActor {
     }
     remove_child(c) { this.children = this.children.filter(k => k !== c); }
     get_children() { return [...this.children]; }
+    get_n_children() { return this.children.length; }
+    get_preferred_width() { return [this.width, this.width]; }
+    get_preferred_height() {
+        // An unsized box is as tall as what it holds, or a card would count as empty.
+        const h = this.height || this.children.reduce((sum, c) => sum + (c.get_preferred_height?.()[1] ?? 0), 0);
+        return [h, h];
+    }
+    // Only what _layoutStackViewport() reads: the column's own padding and spacing.
+    get_theme_node() { return { get_length: () => 10, get_padding: () => 24, get_vertical_padding: () => 72 }; }
     // sibling === null moves child to the end of the list (top of paint order),
     // matching real Clutter.Actor.set_child_above_sibling semantics.
     set_child_above_sibling(child, sibling) {
@@ -141,6 +150,7 @@ export const Clutter = {
 export const St = {
     // Real values, as introspected from St-18. NEVER must not be 0 or a test
     // comparing against it silently passes either way.
+    Side: { TOP: 0, RIGHT: 1, BOTTOM: 2, LEFT: 3 },
     PolicyType: { ALWAYS: 0, AUTOMATIC: 1, NEVER: 2, EXTERNAL: 3 },
     SystemColorScheme: { DEFAULT: 0, PREFER_DARK: 1, PREFER_LIGHT: 2 },
     ThemeContext: { get_for_stage: () => ({ scale_factor: 1, connect: () => 1, disconnect: () => {}, connectObject: () => {}, disconnectObject: () => {} }) },
@@ -262,7 +272,10 @@ export class FakeWindow {
     }
 
     // GObject signals on the window itself ('unmanaged'), with connectObject().
-    connectObject(sig, cb, owner) { this._sigs.push({ sig, cb, owner }); }
+    connectObject(...args) {
+        const owner = args.pop();
+        for (let i = 0; i < args.length; i += 2) this._sigs.push({ sig: args[i], cb: args[i + 1], owner });
+    }
     disconnectObject(owner) { this._sigs = this._sigs.filter(h => h.owner !== owner); }
     get signalCount() { return this._sigs.length; }
     /** Closed. Like mutter, no wm 'destroy' effect is implied: that only runs for
@@ -287,6 +300,9 @@ export class FakeWindow {
     is_on_all_workspaces() { return this.sticky; }
     /** False for a window mutter refuses to minimize (no minimize function). */
     can_minimize() { return this.canMinimize ?? true; }
+    get_transient_for() { return this.transientFor ?? null; }
+    get_buffer_rect() { return this._frame; }
+    get_wm_class() { return this.appId; }
     get_user_time() { return this._userTime; }
     get_workspace() { return this._ws; }
     get_compositor_private() { return this._actor; }
@@ -380,6 +396,8 @@ export const windowManager = new Emitter('window_manager');
 export const display = new Emitter('display');
 export const wsmEmitter = new Emitter('workspace_manager');
 export const stage = new Emitter('stage');
+stage.width = 1920; stage.height = 1080;
+stage.get_perspective = () => ({ fovy: 60 });
 export const windowGroup = new Emitter('window_group');
 
 /**
@@ -449,6 +467,7 @@ export function resetHarness() {
     Main.wm.moves = [];
     clock.reset();
     focusedWindow = null;
+    delete Main.overview.visible;
 }
 
 export const Shell = {
@@ -460,6 +479,7 @@ export const Shell = {
                 ? {
                     get_id: () => win.appId,
                     get_name: () => win.appId,
+                    is_window_backed: () => false,
                     // Must be a real actor: the card builders position and parent it.
                     create_icon_texture: size => {
                         const icon = new FakeActor();
@@ -574,6 +594,9 @@ const DEFAULTS = {
     'arc-keep-visible': true,
     'arc-show-in-overview': true,
     'arc-overview-merge': true,
+    'stack-vertical-center': false,
+    'adaptive-stack-sidebar': false,
+    'adaptive-app-stages': false,
 };
 
 export function makeSettings(overrides = {}) {

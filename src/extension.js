@@ -348,6 +348,7 @@ class StageSidebar {
         this._wallpaperOwner = {};       // owns the stage's wallpaper-click handler
         this._coverOwner = {};           // position and size signals during a window grab
         this._coverWatch = null;
+        this._edgeReveal = false;        // shown over a covering window: flat cards, no instant dodge
         this._visible = false;
         this._hovered = false;
         this._hoveredIdx = -1;
@@ -440,6 +441,10 @@ class StageSidebar {
     }
     get _FIT_STAGE_COLUMN() {
         return this._ADAPTIVE_VERTICAL && this._settings.get_string('sidebar-mode') === 'groups';
+    }
+    /** Opt-in: a newly focused app takes a stage of its own. */
+    get _APP_STAGES() {
+        return this._FIT_STAGE_COLUMN && this._settings.get_boolean('adaptive-app-stages');
     }
     get _RECENT_STAGE_LIMIT() {
         const logicalHeight = _getMon().height / this._scaleFactor;
@@ -631,8 +636,8 @@ class StageSidebar {
         this._panel.add_child(this._scroll);
 
         const sf = this._scaleFactor;
-        // Leave projection room in the scrollable column. Only cards should
-        // pick up input when the column fills the entire panel width.
+        // Unlike the panel and scroll view, the card column IS reactive, so scrolling
+        // works between cards. Adaptive groups fill the panel's width: only cards there.
         this._box = new St.BoxLayout({
             reactive: !this._FIT_STAGE_COLUMN,
             x_align: this._FIT_STAGE_COLUMN ? Clutter.ActorAlign.FILL : this._STACK_X_ALIGN,
@@ -1138,8 +1143,11 @@ class StageSidebar {
             this._scheduleRefresh();
         });
         this._sig(global.display, 'in-fullscreen-changed', () => this._onFullscreen());
-        this._sig(Main.overview, 'showing', () => this._onFullscreen());
+        this._sig(Main.overview, 'showing', () => {
+            if (this._ADAPTIVE_VERTICAL) this._onFullscreen();
+        });
         this._sig(Main.overview, 'hidden', () => {
+            if (!this._ADAPTIVE_VERTICAL) return;
             this._onStageFocus();
             this._onFullscreen();
         });
@@ -1510,7 +1518,7 @@ class StageSidebar {
             // Restored from the dock or alt-tab: a window from a parked STAGE
             // brings its whole stage forward, as on macOS; pulling it in alone
             // split that stage apart. One minimized on its own just rejoins.
-            if (group && !this._isActiveGroup(group) && (!group.fromMinimize || this._FIT_STAGE_COLUMN) &&
+            if (group && !this._isActiveGroup(group) && (!group.fromMinimize || this._APP_STAGES) &&
                 group.ws === this._activeWs()) {
                 this._swapToGroup(group, win);
                 this._syncForceShow();
@@ -1532,7 +1540,8 @@ class StageSidebar {
             const ws = win.get_workspace();
             if (ws && (!this._FIT_STAGE_COLUMN || !this._findGroupForWindow(win))) {
                 this._ensureActiveGroup(ws).windows.add(win);
-                if (this._FIT_STAGE_COLUMN && ws === this._activeWs()) {
+                // A dialog (e.g. a file chooser from another process) stays with its parent.
+                if (this._APP_STAGES && ws === this._activeWs() && !win.get_transient_for()) {
                     // Background launches join the current stage until focused.
                     this._newStageWindows.add(win);
                     if (global.display.get_focus_window() === win) this._onStageFocus();
@@ -1543,14 +1552,13 @@ class StageSidebar {
         this._syncForceShow();
     }
 
-    /** Opt-in (issue #10): maximizing gives a window a stage of its own and
-     *  parks its former stage-mates as a card; unmaximizing returns it.
-     *  Groups mode only — apps/workspaces modes derive their stages elsewhere. */
+    /** App id for stage grouping; the window class when no .desktop file matches. */
     _stageAppId(win) {
         const app = Shell.WindowTracker.get_default().get_window_app(win);
         return app && !app.is_window_backed() ? app.get_id() : win.get_wm_class();
     }
 
+    /** Adaptive groups: bring the focused window's stage forward. */
     _onStageFocus() {
         if (Main.overview.visible) return;
         const win = global.display.get_focus_window();
@@ -1584,11 +1592,12 @@ class StageSidebar {
         }
 
         if (!this._isActiveGroup(group)) this._swapToGroup(group, win);
-        else {
-            this._scheduleRefresh();
-        }
+        else this._scheduleRefresh();
     }
 
+    /** Opt-in (issue #10): maximizing gives a window a stage of its own and
+     *  parks its former stage-mates as a card; unmaximizing returns it.
+     *  Groups mode only — apps/workspaces modes derive their stages elsewhere. */
     _onWindowSizeChange(win, change) {
         if (!_isNormal(win)) return;
         // Only the outbound promotion is gated (same rule as maximize-to-
@@ -1653,36 +1662,43 @@ class StageSidebar {
         this._syncForceShow();
     }
 
-    _swapToGroup(targetGroup, preferredWindow = null) {
+    _swapToGroup(targetGroup, focusWin = null) {
         const ws = this._activeWs();
         if (!targetGroup || targetGroup.ws !== ws) return;
         if (targetGroup.id === this._activeIds.get(ws)) return;
 
         this._destroyPreview();
+
         const activeGroup = this._getActiveGroup(ws);
-        if (activeGroup) activeGroup.parkedAt = ++this._parkSeq;
+        // Set first: focus moves while windows minimize, and _onStageFocus() must not swap again.
         this._activeIds.set(ws, targetGroup.id);
         this._switchingStage = true;
-        try {
-            for (const win of activeGroup ? this._groupWindows(activeGroup) : []) {
-                if (win.minimized || !win.can_minimize()) continue;
-                this._expectMinimize.add(win);
-                win.minimize();
+        if (activeGroup) {
+            activeGroup.parkedAt = ++this._parkSeq;
+            for (const win of this._groupWindows(activeGroup)) {
+                // mutter refuses (with a warning) a window that can't be minimized.
+                if (!win.minimized && win.can_minimize()) {
+                    this._expectMinimize.add(win);
+                    win.minimize();
+                }
             }
+        }
 
-            const targetWins = this._groupWindows(targetGroup);
-            for (const win of targetWins) {
-                if (!win.minimized) continue;
+        const targetWins = this._groupWindows(targetGroup);
+        for (const win of targetWins) {
+            if (win.minimized) {
                 this._expectUnminimize.add(win);
                 win.unminimize();
             }
-            const focused = targetWins.includes(preferredWindow) ? preferredWindow : targetWins[0];
-            focused?.activate(global.get_current_time());
-        } finally {
-            this._switchingStage = false;
         }
 
+        const front = focusWin ?? targetWins[0];
+        if (front) front.activate(global.get_current_time());
+        this._switchingStage = false;
+
+        // Once shown as a stage it is one; parked again later it swaps back whole.
         delete targetGroup.fromMinimize;
+        // Swaps consume their own minimize signals, so nothing else drops a left Show Desktop placeholder.
         this._cleanupEmptyGroups(targetGroup);
 
         // Safety net only: a compositor that refuses a minimize would otherwise
@@ -1697,10 +1713,12 @@ class StageSidebar {
         this._timers.push(this._swapTimer);
 
         this._hovered = false;
-        // Reuses the single _refreshTimer slot — killing it first means a swap
-        // refresh and a debounced refresh can never both be queued.
-        this._killRefreshTimer();
-        this._refreshTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 120, () => {
+        // Reuses the single _refreshTimer slot, so a swap refresh and a debounced
+        // refresh can never both be queued. EGO-L-007: the remove is inlined
+        // rather than going through _killRefreshTimer(), because shexli only
+        // recognises it when it sits textually adjacent to the re-arm.
+        if (this._refreshTimer) { GLib.source_remove(this._refreshTimer); this._untrackTimer(this._refreshTimer); this._refreshTimer = null; }
+        this._refreshTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 80, () => {
             this._untrackTimer(this._refreshTimer); this._refreshTimer = null;
             if (this._visible) this._refresh();
             return GLib.SOURCE_REMOVE;
@@ -1718,12 +1736,15 @@ class StageSidebar {
     }
 
     _desktopBlocked() {
-        return Main.overview.visible || this._fullscreen();
+        return this._fullscreen() || (this._ADAPTIVE_VERTICAL && Main.overview.visible);
     }
 
     _onFullscreen() {
         if (!this._panel) return;
         if (this._desktopBlocked()) {
+            // The overview only covers the desktop for a moment: giving the reserved
+            // space back would resize every maximized window on the way in and out.
+            const keepStruts = this._chromeStruts && !this._fullscreen();
             this._killEdgeTimer();
             this._killHideTimer();
             this._killHoverTimer();
@@ -1733,11 +1754,14 @@ class StageSidebar {
             this._signature = null;
             this._panel.remove_all_transitions();
             this._panel.hide();
-            this._panel.set_position(...this._panelHiddenPos(_getMon(), Main.panel?.height ?? 0));
             this._syncEdge();
+            if (keepStruts) return;   // they follow the panel's position, so it stays too
+            this._panel.set_position(...this._panelHiddenPos(_getMon(), Main.panel?.height ?? 0));
             this._applyChrome();
         } else {
             this._syncEdge();
+            // An always-visible sidebar has to come back on its own; it used to
+            // stay hidden until the user happened to brush the screen edge.
             if (this._shouldForceShow() || !this._effectiveAutoHide()) this._show();
             this._scheduleCoverCheck();
         }
@@ -1772,7 +1796,10 @@ class StageSidebar {
 
     _toggleVisible() {
         if (this._visible) this._hide();
-        else this._show();
+        else this._show(this._FIT_STAGE_COLUMN);
+        // Adaptive: over a covering window this is a reveal like the edge's, or the cover
+        // check would hide it at once. Judged after _show(), which updates the cards.
+        if (this._visible && this._edgeReveal && !this._effectiveAutoHide()) this._show();
     }
 
     /** macOS "Show Desktop": park the current stage (or every window) so the
@@ -1814,7 +1841,6 @@ class StageSidebar {
             return;
         }
         this._edgeReveal = fromEdge;
-
         this._visible = true;
         this._refresh();
         // AFTER the refresh, which re-arms the hide when the pointer is away.
@@ -1960,7 +1986,7 @@ class StageSidebar {
             this._refreshGroups();
 
         this._layoutStackViewport(...this._panel.get_size());
-        if (this._ADAPTIVE_VERTICAL) this._scheduleCoverCheck();
+        if (this._ADAPTIVE_VERTICAL && !this._edgeReveal) this._scheduleCoverCheck();
         this._animateCardsEntrance();
 
         // The rebuild consumed any pending leave-event, so if the pointer is
@@ -1984,7 +2010,8 @@ class StageSidebar {
         // Window ids alone aren't enough — a card's shape follows its front
         // window, so a resize must count too (bucketed to skip per-pixel rebuilds).
         const ids = wins => {
-            const shape = this._stackThumbSize(wins).join('x');
+            const shape = this._ADAPTIVE_VERTICAL ? this._stackThumbSize(wins).join('x')
+                : wins.length > 0 ? Math.round((this._windowAspect(wins[0]) ?? 0) * 20) : 0;
             return `${wins.map(w => w.get_id()).join('.')}@${shape}`;
         };
 
@@ -2380,10 +2407,11 @@ class StageSidebar {
         this._scheduleRefresh();
     }
 
-    /** Only adaptive stacks trim the shadow. Keep drag ghosts and popups proportional. */
+    /** Aspect-correct clone of win's whole compositor actor, scaled to fit maxW×maxH and
+     *  capped at maxScale. Only adaptive stacks pass trimFrame, which drops the shadow. */
     _makeWindowClone(win, maxW, maxH, maxScale = Infinity, trimFrame = false) {
-        // Live clone preferred (works for minimized windows too, like alt-tab);
-        // the cached still is only a fallback for a gone/unusable actor.
+        // A live clone works for minimized windows too, as in alt-tab; no actor
+        // (or no size yet) leaves the caller's icon fallback.
         const geom = this._windowGeometry(win);
         if (!geom) return null;
 
@@ -2407,7 +2435,8 @@ class StageSidebar {
         return viewport;
     }
 
-    /** Size of `win`'s compositor actor — the whole thing, shadow included. */
+    /** The window frame inside its actor, scaled to the actor's size. Taken from the
+     *  buffer rect, which shares the frame's coordinates (the actor's position may not). */
     _frameBounds(win, width, height) {
         const frame = win.get_frame_rect();
         const buffer = win.get_buffer_rect();
@@ -2427,6 +2456,7 @@ class StageSidebar {
         return { x: 0, y: 0, width, height };
     }
 
+    /** Size of `win`'s compositor actor — the whole thing, shadow included. */
     _windowGeometry(win) {
         const actor = win.get_compositor_private?.();
         if (!actor) return null;
@@ -2512,7 +2542,7 @@ class StageSidebar {
         return [w, Math.round(w / ratio)];
     }
 
-    /** Per-layer stack offsets, kept proportional to the thumbnail size. */
+    /** Thumbnail size for a stage's front window, fitted to the adaptive column. */
     _stackThumbSize(windows, fit = this._stageThumbnailFit, desktop = this._desktopPreviews) {
         const front = windows[0];
         if (!front) return this._thumbSize(0);
@@ -2534,6 +2564,7 @@ class StageSidebar {
         return fit === 1 ? size : size.map(length => Math.max(1, Math.floor(length * fit)));
     }
 
+    /** Per-layer stack offsets, kept proportional to the thumbnail size. */
     _stackStep(thumbW) {
         return [thumbW * (STACK_H / THUMB_W), thumbW * (STACK_V / THUMB_W)];
     }
@@ -2654,7 +2685,7 @@ class StageSidebar {
         this._cardSig(card, 'button-release-event', () => {
             this._destroyPreview();
             if (!isCurrent) ws.activate(global.get_current_time());
-            if (this._settings.get_boolean('sidebar-auto-hide')) this._scheduleHide();
+            if (this._effectiveAutoHide()) this._scheduleHide();
             this._scheduleRefresh();
             return Clutter.EVENT_STOP;
         });

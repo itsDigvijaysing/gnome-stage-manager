@@ -41,6 +41,12 @@
             <description>Use screen-sized, edge-aligned previews and an app icon inside each thumbnail. In Groups mode, show five or six recent stages depending on display height.</description>
         </key>
 
+        <key name="adaptive-app-stages" type="b">
+            <default>false</default>
+            <summary>New apps get their own stage</summary>
+            <description>Adaptive vertical Stack in Groups mode: a newly opened app takes a stage of its own instead of joining the current one, and restoring a parked window brings its stage forward.</description>
+        </key>
+
         <key name="sidebar-width" type="i">
             <default>220</default>
             <range min="120" max="400"/>

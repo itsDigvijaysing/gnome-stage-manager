@@ -160,7 +160,7 @@ None are bound by default. Set them under **Preferences → Behavior → Shortcu
 | Edge Trigger Width | 4px | 1-20 | Hot zone at screen edge (pixels) |
 | Edge Trigger Delay | 250ms | 0-1000 | How long the pointer must rest on the edge before the sidebar opens (0 = instant) |
 | Stack Panel Position | Left | | Screen edge the Stack sidebar attaches to: Left, Right, or Bottom (a horizontal strip) |
-| Center the stack vertically | Off | | Center thumbnails on the left or right edge when they fit. Longer stacks remain scrollable. |
+| Center the Stack Vertically | Off | | Center thumbnails on the left or right edge when they fit. Longer stacks remain scrollable. |
 | Card Base Scale | 70% | 40-100 | Default card size percentage (Stack) |
 | Perspective Angle | 22° | 0-45 | 3D Y-axis rotation, 0 = flat (Stack) |
 | Animation Duration | 250ms | 0-1000 | Slide animation speed (Stack) |
@@ -189,7 +189,7 @@ These live in the **Arc Layout** group of the Appearance page.
 
 ### Adaptive Vertical Stack
 
-Enable **Adaptive Vertical Stack** in the Stack Layout preferences to use edge-aligned thumbnails with icons in the window corner. The Stack groups column fits the available screen space and shows up to five recent groups, or six at a logical screen height of 1080 pixels or more. A newly focused app gets its own stage, and selecting a parked app restores its group. In Groups mode, desktop previews tilt inward and wide windows fit a compact card. Icons stay upright. Hovering enlarges only the selected card. With Hide When Covered enabled, the column steps aside when a window approaches the widest card. Move the pointer to the screen edge for a flat view at the original proportions. The Stack sidebar steps out of the way in GNOME Activities and Show Applications.
+Enable **Adaptive Vertical Stack** in the Stack Layout preferences to use edge-aligned thumbnails with icons in the window corner. The Stack groups column fits the available screen space and shows up to five recent groups, or six at a logical screen height of 1080 pixels or more. Turn on **New Apps Get Their Own Stage** to give each newly opened app its own stage; otherwise new windows join the current one. In Groups mode, desktop previews tilt inward and wide windows fit a compact card. Icons stay upright. Hovering enlarges only the selected card. With Hide When Covered enabled, the column steps aside when a window approaches the widest card. Move the pointer to the screen edge for a flat view at the original proportions. The adaptive sidebar steps out of the way in GNOME Activities and Show Applications.
 
 ### Groups Mode (default)
 

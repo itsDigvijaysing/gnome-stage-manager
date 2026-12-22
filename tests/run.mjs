@@ -3678,6 +3678,127 @@ test('adaptive Stack keeps five or six recent stages sorted by recency', () => {
     assert.equal(sidebar._RECENT_STAGE_LIMIT, 5, 'use logical screen height under scaling');
 });
 
+/** Adaptive groups sidebar: `front` is the active stage, one parked stage per other window. */
+function adaptiveSidebar({ covered = false, over = {}, wire = false } = {}) {
+    const [ws] = wsm.reset(1);
+    wsm.setActive(ws);
+    setPointer(1500, 500);
+    const frame = covered ? { x: 0, y: 32, width: 1900, height: 1000 } : { x: 900, y: 200, width: 800, height: 600 };
+    const front = new FakeWindow('appB', { actor: makeWindowActor(), frame });
+    const parked = new FakeWindow('appA', { actor: makeWindowActor(), minimized: true });
+    ws.adopt(front); ws.adopt(parked);
+    const sidebar = realSidebar(makeSettings({
+        'adaptive-stack-sidebar': true, 'sidebar-auto-hide': false, 'sidebar-hide-when-covered': true, ...over }));
+    if (wire) sidebar._wire();
+    sidebar._groups = [{ id: 1, ws, windows: new Set([front]) }, { id: 2, ws, windows: new Set([parked]) }];
+    sidebar._activeIds.set(ws, 1);
+    sidebar._nextGid = 3;
+    return { sidebar, ws, front, parked };
+}
+
+test('adaptive Stack tilts the thumbnail, not the card, and lies flat after an edge reveal', () => {
+    const { sidebar } = adaptiveSidebar({ covered: true });
+    try {
+        sidebar._refresh();
+        const [card] = sidebar._cards;
+        assert.equal(sidebar._cards.length, 1);
+        assert.equal(card._thumb.rotation_angle_y, 22);
+        assert.equal(card.rotation_angle_y, 0, 'the icons sit on the card and must stay upright');
+        const desktopWidth = card._desktopWidth;
+
+        sidebar._visible = false;
+        sidebar._revealFromEdge();
+        assert.equal(sidebar._cards[0]._thumb.rotation_angle_y, 0);
+        assert.equal(sidebar._cards[0]._desktopWidth, desktopWidth, 'the cover threshold must not move on a reveal');
+    } finally { sidebar.disable(); }
+});
+
+test('adaptive Stack: the toggle shortcut stays up over a covering window', () => {
+    const { sidebar } = adaptiveSidebar({ covered: true });
+    try {
+        sidebar._visible = false;
+        sidebar._toggleVisible();
+        clock.advance(400);
+        assert.ok(sidebar._visible, 'the cover check hid an explicit reveal at once');
+        sidebar._toggleVisible();
+        assert.equal(sidebar._visible, false);
+    } finally { sidebar.disable(); }
+});
+
+test('adaptive Stack: the toggle shortcut shows the tilted cards when nothing covers them', () => {
+    const { sidebar } = adaptiveSidebar();
+    try {
+        sidebar._visible = false;
+        sidebar._toggleVisible();
+        clock.advance(400);
+        assert.ok(sidebar._visible);
+        assert.equal(sidebar._edgeReveal, false);
+        assert.equal(sidebar._cards[0]._thumb.rotation_angle_y, 22);
+    } finally { sidebar.disable(); }
+});
+
+test('adaptive Stack steps aside while a window is dragged over it', () => {
+    const { sidebar, front } = adaptiveSidebar({ wire: true });
+    try {
+        sidebar._refresh();
+        clock.advance(50);
+        assert.ok(sidebar._visible, 'nothing covers the cards yet');
+        display.emit('grab-op-begin', front);
+        front._frame = { x: 20, y: 200, width: 800, height: 600 };
+        front._sigs.filter(h => h.sig === 'position-changed').forEach(h => h.cb());
+        clock.advance(20);
+        assert.equal(sidebar._visible, false);
+    } finally { sidebar.disable(); }
+    assert.equal(front.signalCount, 0, 'the dragged window kept a handler after disable()');
+});
+
+for (const adaptive of [false, true]) {
+    test(`the overview never gives the reserved space back (${adaptive ? 'adaptive' : 'default'} Stack)`, () => {
+        const { sidebar } = adaptiveSidebar({ over: { 'adaptive-stack-sidebar': adaptive, 'sidebar-reserve-space': true } });
+        try {
+            sidebar._applyChrome();
+            assert.ok(sidebar._chromeStruts);
+            const x = sidebar._panel.x;
+
+            Main.overview.visible = true;
+            sidebar._onFullscreen();
+            assert.ok(sidebar._chromeStruts, 'maximized windows would resize behind the overview');
+            assert.equal(sidebar._panel.x, x, 'struts follow the panel, so it must not move');
+            assert.equal(sidebar._visible, !adaptive, 'only the adaptive sidebar hides in the overview');
+
+            Main.overview.visible = false;
+            sidebar._onFullscreen();
+            assert.ok(sidebar._visible);
+        } finally { sidebar.disable(); }
+    });
+}
+
+test('adaptive Stack: new apps join the stage unless app stages are on; dialogs always do', () => {
+    for (const [own, dialog, separate] of [[false, false, false], [true, false, true], [true, true, false]]) {
+        const { sidebar, ws, front } = adaptiveSidebar({ over: { 'adaptive-app-stages': own } });
+        try {
+            const win = new FakeWindow('appC', { actor: makeWindowActor() });
+            if (dialog) win.transientFor = front;
+            ws.adopt(win);
+            setFocus(win);
+            sidebar._onWindowMap(win);
+            sidebar._onStageFocus();
+            const label = `app stages ${own}, dialog ${dialog}`;
+            assert.equal(sidebar._findGroupForWindow(front) !== sidebar._findGroupForWindow(win), separate, label);
+            assert.equal(front.minimized, separate, label);
+        } finally { sidebar.disable(); }
+    }
+});
+
+test('default Stack: a small resize does not rebuild the cards', () => {
+    const { sidebar, parked } = adaptiveSidebar({ over: { 'adaptive-stack-sidebar': false } });
+    try {
+        const before = sidebar._renderSignature();
+        parked._actor.set_size(860, 662);
+        assert.equal(sidebar._renderSignature(), before);
+    } finally { sidebar.disable(); }
+});
+
 test('Arc: scrolling past the cards built at the last redraw builds the ones coming into view', () => {
     const { arc } = arcOf(12);
     try {
