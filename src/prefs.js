@@ -273,6 +273,17 @@ export default class StageManagerPreferences extends ExtensionPreferences {
         stackPosRow.add_suffix(stackPosDropdown);
         stackGroup.add(stackPosRow);
 
+        const centerStack = new Adw.SwitchRow({
+            title: _('Center the stack vertically'),
+            subtitle: _('Center thumbnails on the left or right edge when they fit'),
+            sensitive: stackPosKeys[stackPosDropdown.get_selected()] !== 'bottom',
+        });
+        settings.bind('stack-vertical-center', centerStack, 'active', Gio.SettingsBindFlags.DEFAULT);
+        stackPosDropdown.connect('notify::selected', () => {
+            centerStack.sensitive = stackPosKeys[stackPosDropdown.get_selected()] !== 'bottom';
+        });
+        stackGroup.add(centerStack);
+
         // Arc Layout — settings specific to the 'arc' sidebar-layout carousel.
         const arcGroup = new Adw.PreferencesGroup({
             title: _('Arc Layout'),
